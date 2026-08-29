@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#efe9db">
+  <meta name="description" content="触れた場所から差異が生まれ、関係が時間になる。一度しか現れない生成作品。">
+  <title>間｜差異と関係の生成</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <main id="work">
+    <canvas id="field" aria-label="触れるたびに関係が生成される作品"></canvas>
+    <div class="paper" aria-hidden="true"></div>
+    <button class="origin" id="origin" aria-label="作品に入る"><i></i><span>触れる</span></button>
+    <div class="interface" aria-hidden="true">
+      <div class="mark">間<small>MA</small></div>
+      <div class="counter"><span id="count">000</span><i></i><b>痕跡</b></div>
+      <p class="sentence">差異が生まれる。<br>関係が、時間になる。</p>
+      <button class="silence" id="silence" aria-label="文字の表示を切り替える">・</button>
+      <div class="whisper" id="whisper"><span>触れた場所は、</span><span>二度と同じ形にならない。</span></div>
+    </div>
+  </main>
+  <script src="./script.js"></script>
+</body>
+</html>
