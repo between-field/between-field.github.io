@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#efe9db">
+  <meta name="description" content="開いた瞬間から関係はほどけ始め、ふれた場所だけ時間が残る。放っておけば、すべては一点に還る。生成作品「間」の裏側。">
+  <title>褪｜時間が関係をほどく</title>
+  <style>
+    :root{
+      --paper:#efe9db;      /* 紙 */
+      --paper-2:#e7e0cf;
+      --sumi:#17201d;       /* 墨 */
+      --sumi-soft:rgba(24,33,30,.48);
+      --sumi-faint:rgba(24,33,30,.22);
+      --ochre:#915b2f;      /* 褪せた朱 */
+      --line:rgba(24,33,30,.08);
+    }
+    *{box-sizing:border-box}
+    html,body{margin:0;height:100%;overflow:hidden;background:var(--paper);color:var(--sumi)}
+    body{font-family:"Yu Mincho","Hiragino Mincho ProN","Songti SC",serif}
+    main{position:relative;width:100vw;height:100svh;isolation:isolate;cursor:crosshair}
+    canvas{position:absolute;inset:0;z-index:-2}
+    /* 紙の粒子 */
+    .paper{position:absolute;inset:0;z-index:-1;pointer-events:none;opacity:.16;mix-blend-mode:multiply;
+      background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.6' numOctaves='5' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23p)' opacity='.22'/%3E%3C/svg%3E")}
+    .frame{position:absolute;inset:18px;border:1px solid var(--line);pointer-events:none}
+
+    .mark{position:absolute;top:31px;left:37px;font-size:27px;line-height:1;letter-spacing:.08em;user-select:none}
+    .mark small{display:block;font:6px/1 Arial,sans-serif;letter-spacing:.45em;margin:8px 0 0 3px;color:var(--ochre)}
+
+    /* 残り(inverse counter): 満ちて始まり、ふれなければ減っていく */
+    .remain{position:absolute;top:35px;right:38px;display:grid;grid-template-columns:auto 58px auto;gap:13px;align-items:center;
+      font:7px/1 Arial,sans-serif;letter-spacing:.24em;color:var(--sumi)}
+    .remain .n{font-size:9px;font-variant-numeric:tabular-nums;text-align:right}
+    .remain .bar{position:relative;height:1px;background:var(--sumi-faint)}
+    .remain .bar i{position:absolute;left:0;top:0;height:100%;background:var(--ochre);transition:width .4s linear}
+    .remain b{font-weight:400}
+
+    .sentence{position:absolute;left:40px;top:50%;transform:translateY(-50%);margin:0;
+      font-size:11px;line-height:2.15;letter-spacing:.17em;color:var(--sumi-soft)}
+
+    .whisper{position:absolute;left:0;right:0;bottom:31px;display:flex;justify-content:center;gap:25vw;
+      font-size:8px;letter-spacing:.22em;color:rgba(24,33,30,.34);pointer-events:none}
+
+    /* 完全に還ったときだけ、静かに現れる */
+    .home{position:absolute;left:0;right:0;bottom:56px;text-align:center;
+      font-size:9px;letter-spacing:.4em;color:rgba(24,33,30,.4);opacity:0;transition:opacity 2.4s ease;pointer-events:none}
+    .home.show{opacity:1}
+
+    @media(max-width:650px){
+      .mark{top:23px;left:24px}
+      .remain{top:27px;right:24px}
+      .remain .bar{width:30px}
+      .sentence{left:24px;top:24%;font-size:9px}
+      .whisper{bottom:24px;justify-content:space-between;padding:0 24px;gap:20px;font-size:7px}
+      .frame{inset:10px}
+      .home{bottom:46px;font-size:8px}
+    }
+    @media(prefers-reduced-motion:reduce){
+      .home{transition:none}
+    }
+  </style>
+</head>
+<body>
+  <main id="work">
+    <canvas id="field" aria-label="ふれた場所だけ、ほどけるのが遅くなる作品"></canvas>
+    <div class="paper" aria-hidden="true"></div>
+    <div class="frame" aria-hidden="true"></div>
+
+    <div class="mark" aria-hidden="true">褪<small>ASE</small></div>
+
+    <div class="remain" aria-hidden="true">
+      <span class="n" id="remainN">100</span>
+      <span class="bar"><i id="remainBar" style="width:100%"></i></span>
+      <b>残</b>
+    </div>
+
+    <p class="sentence" aria-hidden="true">関係が、ほどけていく。<br>ふれた場所だけ、<br>時間が残る。</p>
+
+    <div class="whisper" aria-hidden="true"><span>ふれているあいだだけ、</span><span>ほどけない。</span></div>
+    <div class="home" id="home" aria-hidden="true">はじまりに、還った</div>
+  </main>
+
+  <script>
+  (() => {
+    "use strict";
+    const canvas = document.getElementById("field");
+    const ctx = canvas.getContext("2d");
+    const work = document.getElementById("work");
+    const remainN = document.getElementById("remainN");
+    const remainBar = document.getElementById("remainBar");
+    const homeEl = document.getElementById("home");
+    const reduce = matchMedia("(prefers-reduced-motion:reduce)").matches;
+
+    const START = 84;                 // 開いた瞬間の充満
+    const world = { nodes: [], scars: [], pointer: { x: -1, y: -1, down: false, active: false } };
+    let last = performance.now(), raf = 0, homeShown = false, seeded = false;
+
+    function fit() {
+      const d = Math.min(devicePixelRatio, 2);
+      canvas.width = innerWidth * d; canvas.height = innerHeight * d;
+      canvas.style.width = innerWidth + "px"; canvas.style.height = innerHeight + "px";
+      ctx.setTransform(d, 0, 0, d, 0, 0);
+    }
+
+    function makeNode(x, y, life) {
+      const a = Math.random() * Math.PI * 2, sp = .04 + Math.random() * .22;
+      return { x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+        life: life, phase: Math.random() * 7, kind: Math.random() };
+    }
+
+    // 開いた瞬間、場はすでに満ちている（有効なサイズが取れてから蒔く）
+    function seed() {
+      const w = innerWidth, h = innerHeight, cx = w / 2, cy = h / 2;
+      if (w < 2 || h < 2) return;
+      seeded = true;
+      for (let i = 0; i < START; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const r = Math.pow(Math.random(), .62) * Math.min(w, h) * .46;
+        world.nodes.push(makeNode(cx + Math.cos(a) * r, cy + Math.sin(a) * r, .55 + Math.random() * .45));
+      }
+    }
+
+    function scar(x, y, kind) { world.scars.push({ x, y, born: performance.now(), kind }); }
+
+    // ふれる = 生成ではなく、引き留め。忘却を遅らせる。
+    function touch(x, y) {
+      world.pointer.x = x; world.pointer.y = y; world.pointer.active = true;
+      for (const p of world.nodes) {
+        const dd = Math.hypot(p.x - x, p.y - y);
+        if (dd < 150) { p.life = Math.min(1, p.life + (1 - dd / 150) * .18); }
+      }
+      // ほとんど還ってしまったとき、ふれると数点だけ立ち返る――それもまた褪せていく
+      if (world.nodes.length < 6) {
+        for (let i = 0; i < 4; i++) {
+          const a = Math.random() * Math.PI * 2, r = 8 + Math.random() * 46;
+          world.nodes.push(makeNode(x + Math.cos(a) * r, y + Math.sin(a) * r, .3 + Math.random() * .25));
+        }
+      }
+    }
+
+    function draw(now) {
+      const dt = Math.min(2.2, (now - last) / 16.67); last = now;
+      const w = innerWidth, h = innerHeight, cx = w / 2, cy = h / 2;
+      if (!seeded) { seed(); if (!seeded) { raf = requestAnimationFrame(draw); return; } }
+
+      // 紙の上に残像をわずかに沈める
+      ctx.fillStyle = "rgba(239,233,219,.05)"; ctx.fillRect(0, 0, w, h);
+
+      // 全体の忘却：ふれなければ、すべての生は少しずつ引かれていく
+      const decay = (reduce ? .00018 : .00034) * dt;
+
+      const alive = [];
+      for (const p of world.nodes) { p.life -= decay; if (p.life > 0) alive.push(p); else scar(p.x, p.y, p.kind); }
+      world.nodes = alive;
+
+      for (let i = 0; i < alive.length; i++) {
+        const p = alive[i]; let ax = 0, ay = 0;
+        for (let j = 0; j < alive.length; j++) {
+          if (i === j) continue;
+          const q = alive[j], dx = q.x - p.x, dy = q.y - p.y, d2 = dx * dx + dy * dy;
+          if (d2 < 4 || d2 > 26000) continue;
+          const d = Math.sqrt(d2), force = (d < 34 ? -.009 : .0003);
+          ax += dx / d * force; ay += dy / d * force;
+          // 関係線：両端が生きているほど濃く、褪せるほど薄い
+          if (j > i && d < 132) {
+            const vit = Math.min(p.life, q.life);
+            const alpha = (1 - d / 132) * vit * .16;
+            if (alpha > .003) {
+              ctx.strokeStyle = (p.kind > .72 ? "rgba(145,91,47," : "rgba(23,32,29,") + alpha + ")";
+              ctx.lineWidth = .45; ctx.beginPath(); ctx.moveTo(p.x, p.y);
+              const bend = Math.sin(p.phase + now * .0003) * d * .17;
+              ctx.quadraticCurveTo((p.x + q.x) / 2 - dy / d * bend, (p.y + q.y) / 2 + dx / d * bend, q.x, q.y);
+              ctx.stroke();
+            }
+          }
+        }
+
+        // 褪せるほど、中心へ引き寄せられていく（還り）
+        const gx = cx - p.x, gy = cy - p.y;
+        const pull = (1 - p.life) * .00055 * (reduce ? .4 : 1);
+        ax += gx * pull; ay += gy * pull;
+
+        // ポインタは引き留める手：近い点の生を保つ
+        if (world.pointer.active) {
+          const dx = world.pointer.x - p.x, dy = world.pointer.y - p.y, dd = Math.hypot(dx, dy) || 1;
+          if (dd < 170) {
+            p.life = Math.min(1, p.life + (1 - dd / 170) * (world.pointer.down ? .012 : .004) * dt);
+            const f = .0016 * (1 - dd / 170); ax += dx / dd * f; ay += dy / dd * f;
+          }
+        }
+
+        p.vx = (p.vx + ax * dt) * .995; p.vy = (p.vy + ay * dt) * .995;
+        p.x += p.vx * dt; p.y += p.vy * dt;
+        if (p.x < 0 || p.x > w) p.vx *= -1; if (p.y < 0 || p.y > h) p.vy *= -1;
+
+        const alpha = p.life * (.3 + p.kind * .32), radius = .7 + p.kind * 2.2 * p.life;
+        ctx.fillStyle = (p.kind > .78 ? "rgba(154,91,41," : "rgba(18,26,23,") + alpha + ")";
+        ctx.beginPath(); ctx.arc(p.x, p.y, radius, 0, Math.PI * 2); ctx.fill();
+      }
+
+      // ほどけた点が最後に残す、薄い円環
+      world.scars = world.scars.filter(s => now - s.born < 26000);
+      for (const s of world.scars) {
+        const age = (now - s.born) / 26000, r = 3 + age * Math.min(w, h) * .22;
+        ctx.strokeStyle = (s.kind > .5 ? "rgba(145,91,47," : "rgba(29,45,39,") + ((1 - age) * .07) + ")";
+        ctx.lineWidth = .5; ctx.beginPath(); ctx.arc(s.x, s.y, r, 0, Math.PI * 2); ctx.stroke();
+      }
+
+      // 中心の一点：すべてが還る場所。息づいて残る。
+      const bob = .5 + .5 * Math.sin(now * .0012);
+      ctx.fillStyle = "rgba(23,32,29," + (.32 + bob * .16) + ")";
+      ctx.beginPath(); ctx.arc(cx, cy, 1.6 + bob * .8, 0, Math.PI * 2); ctx.fill();
+
+      // 残量の表示
+      const pct = Math.max(0, Math.min(100, Math.round(alive.length / START * 100)));
+      remainN.textContent = String(pct).padStart(3, "0");
+      remainBar.style.width = pct + "%";
+      const home = alive.length <= 1;
+      if (home !== homeShown) { homeShown = home; homeEl.classList.toggle("show", home); }
+
+      raf = requestAnimationFrame(draw);
+    }
+
+    fit(); addEventListener("resize", fit);
+
+    work.addEventListener("pointermove", e => { world.pointer = { x: e.clientX, y: e.clientY, down: e.buttons > 0, active: true }; });
+    work.addEventListener("pointerdown", e => touch(e.clientX, e.clientY));
+    work.addEventListener("pointerup", () => { world.pointer.down = false; });
+    work.addEventListener("pointerleave", () => { world.pointer.active = false; });
+    addEventListener("pagehide", () => cancelAnimationFrame(raf));
+
+    last = performance.now(); raf = requestAnimationFrame(draw);
+  })();
+  </script>
+</body>
+</html>
